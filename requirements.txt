@@ -1,0 +1,6 @@
+numpy
+networkx
+empyrical
+prefetch-generator
+torch
+torch-geometric

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loss Monitor Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg0: #f3f6ff;
+      --bg1: #eefcf7;
+      --panel: rgba(255, 255, 255, 0.88);
+      --text: #1f2937;
+      --muted: #6b7280;
+      --line: #e6ebf5;
+      --primary: #2563eb;
+      --primary-soft: rgba(37, 99, 235, 0.14);
+      --shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", Arial, sans-serif;
+      margin: 0;
+      padding: 18px;
+      background: linear-gradient(135deg, var(--bg0), var(--bg1));
+      color: var(--text);
+    }
+    .wrap { max-width: 1600px; margin: 0 auto; }
+    h2 { margin: 0 0 8px 0; font-weight: 700; letter-spacing: 0.2px; }
+    #meta {
+      margin-bottom: 14px;
+      color: var(--muted);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(4px);
+    }
+    #cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border-radius: 12px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      cursor: pointer;
+      box-shadow: var(--shadow);
+      transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+      user-select: none;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 30px rgba(15, 23, 42, 0.12);
+    }
+    .card.active {
+      border: 1.5px solid var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-soft), 0 14px 30px rgba(37, 99, 235, 0.15);
+      background: linear-gradient(180deg, rgba(255,255,255,0.96), rgba(243,248,255,0.96));
+    }
+    .k {
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .v {
+      font-size: 18px;
+      font-weight: 700;
+      margin-top: 6px;
+      color: #0f172a;
+      font-variant-numeric: tabular-nums;
+    }
+    #single-panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 12px 8px 12px;
+      height: 430px;
+      min-height: 430px;
+      max-height: 430px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(4px);
+    }
+    #single-title {
+      font-size: 14px;
+      font-weight: 600;
+      margin: 0 0 8px 2px;
+      color: #334155;
+    }
+    #single-chart {
+      width: 100% !important;
+      height: 382px !important;
+      min-height: 382px !important;
+      max-height: 382px !important;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h2>Training Metrics Dashboard</h2>
+    <div id="meta">Initializing...</div>
+    <div id="cards"></div>
+    <div id="single-panel">
+      <div id="single-title">Select a metric to view its curve</div>
+      <canvas id="single-chart"></canvas>
+    </div>
+  </div>
+  <script>
+    let selectedKey = null;
+    let lastSeries = {};
+    const singleChart = new Chart(document.getElementById("single-chart").getContext("2d"), {
+      type: "line",
+      data: { datasets: [{ label: "variable", data: [], borderWidth: 1.8, pointRadius: 0 }] },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        parsing: false,
+        elements: { line: { tension: 0.25 } },
+        plugins: { legend: { labels: { color: "#334155", boxWidth: 14 } } },
+        scales: {
+          x: {
+            type: "linear",
+            title: { display: true, text: "step", color: "#64748b" },
+            ticks: { color: "#64748b" },
+            grid: { color: "rgba(148,163,184,0.18)" }
+          },
+          y: {
+            title: { display: true, text: "value", color: "#64748b" },
+            ticks: { color: "#64748b" },
+            grid: { color: "rgba(148,163,184,0.18)" }
+          }
+        }
+      }
+    });
+    const latestOrder = [
+      "eval/sharpe@5","eval/irr@5","eval/precision@10","eval/dd@5","eval/selection_score",
+      "train/pred_ratio_mean","train/pred_ratio_std","train/truth_ratio_mean","train/truth_ratio_std",
+      "train/propensity_mean","train/propensity_std","train/propensity_min","train/propensity_max",
+      "train/confounder_norm","train/deconf_norm","train/treatment_mean"
+    ];
+    function renderSelectedChart() {
+      if (!selectedKey || !(selectedKey in lastSeries)) {
+        document.getElementById("single-title").textContent = "Select a metric to view its curve";
+        singleChart.data.datasets[0].label = "variable";
+        singleChart.data.datasets[0].data = [];
+        singleChart.update("none");
+        return;
+      }
+      document.getElementById("single-title").textContent = `Current metric: ${selectedKey}`;
+      singleChart.data.datasets[0].label = selectedKey;
+      singleChart.data.datasets[0].data = lastSeries[selectedKey] || [];
+      singleChart.update("none");
+    }
+    function renderCards(latest) {
+      const cards = document.getElementById("cards");
+      cards.innerHTML = "";
+      const keys = [
+        ...latestOrder.filter(k => k in latest),
+        ...Object.keys(latest).filter(k => !latestOrder.includes(k))
+      ];
+      if (selectedKey && !(selectedKey in latest)) selectedKey = null;
+      keys.forEach(k => {
+        const c = document.createElement("div");
+        c.className = "card" + (k === selectedKey ? " active" : "");
+        c.innerHTML = `<div class="k">${k}</div><div class="v">${Number(latest[k]).toFixed(6)}</div>`;
+        c.onclick = () => {
+          selectedKey = k;
+          renderCards(latest);
+          renderSelectedChart();
+        };
+        cards.appendChild(c);
+      });
+    }
+    async function tick() {
+      const res = await fetch("/data", { cache: "no-store" });
+      const payload = await res.json();
+      document.getElementById("meta").textContent = `Uptime ${payload.uptime_sec.toFixed(1)}s, metrics ${Object.keys(payload.series).length}`;
+      lastSeries = payload.series || {};
+      renderCards(payload.latest || {});
+      renderSelectedChart();
+    }
+    setInterval(tick, 1000);
+    tick();
+  </script>
+</body>
+</html>
